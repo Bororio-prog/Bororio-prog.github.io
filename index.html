@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moses, on shift</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Overpass:wght@600;800;900&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE occasion: a personal site with swagger, by someone who builds care software from inside the shift
+   IDEA a transit network: home is the map, each section is a line, and the site routes you with Dijkstra
+   PICTURE the live network map where Dijkstra lights the stations, draws the shortest path and a train rides it
+   COLOUR white paper (night: deep ink), five bold line colours: red care, blue uni, gold lab, orange about, ink contact
+   TYPE Overpass heavy (road-sign lettering) for names and figures + Inter for text
+   LAYOUT laptop: title and departure board left, map filling the right; phone: title, map, board */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121019);--ink:light-dark(#16121f,#f1eef7);--mute:light-dark(#5e5870,#aaa3ba);--rule:light-dark(#e9e6ef,#2a2637);--card:light-dark(#f6f4f9,#1b1824);--red:#e3062c;--blue:light-dark(#1f56ff,#4f7dff);--gold:#ffb703;--orange:#ff6a13;--iline:light-dark(#16121f,#e9e6f2);--board:#16121f}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+a{color:inherit}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible,a:focus-visible,[tabindex]:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+h1,h2,h3,.ov{font-family:Overpass,"Arial Narrow",sans-serif;letter-spacing:-.02em;line-height:1.05;margin:0}
+[hidden]{display:none!important}
+.band{padding-left:max(4vw,16px);padding-right:max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+/* home */
+.home{display:grid;grid-template-columns:minmax(300px,390px) minmax(0,1fr);gap:28px;padding-block:20px 24px;max-width:1400px;margin:0 auto;min-height:min(100svh,940px)}
+.side{display:flex;flex-direction:column;gap:18px}
+.logo{display:flex;align-items:center;gap:10px;font-family:Overpass,sans-serif;font-weight:900;font-size:24px}
+.logo i{width:30px;height:30px;border-radius:50%;border:6px solid var(--red);background:var(--bg);box-shadow:0 0 0 3px var(--bg),0 0 0 6px var(--blue)}
+h1{font-size:clamp(40px,5vw,60px);font-weight:900;text-wrap:balance}
+.lede{margin:0;font-size:17px;color:var(--mute)}
+.lede b{color:var(--ink);font-weight:600}
+.dboard{background:var(--board);color:#fff;border-radius:16px;padding:10px;display:flex;flex-direction:column;gap:4px}
+.dboard .hd{display:flex;justify-content:space-between;font-size:13px;color:#c9c3d8;padding:6px 10px 4px}
+.dep{width:100%;display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:12px;align-items:center;text-align:left;background:transparent;border:0;border-radius:10px;padding:10px;min-height:56px;color:#fff}
+.dep:hover{background:#ffffff14}
+.dep i{width:14px;height:14px;border-radius:50%;border:3px solid #fff}
+.dep .dest{font-family:Overpass,sans-serif;font-weight:800;font-size:21px;line-height:1.1}
+.dep small{display:block;font-family:Inter,sans-serif;font-weight:400;font-size:13px;color:#c9c3d8;margin-top:2px}
+.dep b{font-family:Overpass,sans-serif;font-weight:800;font-size:22px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.dep b small{display:inline;font-size:13px;color:#c9c3d8;font-family:Inter,sans-serif;font-weight:400}
+.mapwrap{display:flex;flex-direction:column;gap:10px}
+.fig{position:relative;min-height:340px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+#mapfig{flex:1;min-height:560px;border-radius:20px;background:var(--card);overflow:hidden}
+.ticker{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;font-size:14px;color:var(--mute);min-height:24px}
+.ticker b{color:var(--ink);font-weight:600}
+.ticker .live{display:inline-flex;align-items:center;gap:8px}
+.ticker .live::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--red)}
+svg .lbl{font:600 13.5px Overpass,sans-serif;fill:var(--ink);paint-order:stroke;stroke:var(--card);stroke-width:5px;stroke-linejoin:round}
+svg .term text{font:800 14px Overpass,sans-serif;fill:#fff}
+svg .st{cursor:pointer}
+svg .st:focus{outline:none}
+svg .st:focus-visible .dot{stroke-width:5}
+svg .st .dot{transition:fill .2s}
+svg .st.lit circle.dot{fill:var(--gold)}
+svg.dim .ln{opacity:.18}
+svg.dim .st:not(.on){opacity:.45}
+.pulse{transform-box:fill-box;transform-origin:center;animation:pulse 1.8s ease-out infinite}
+@keyframes pulse{from{transform:scale(.6);opacity:.9}to{transform:scale(2.4);opacity:0}}
+/* views */
+.vhead{color:#fff;padding-block:18px 34px}
+.vhead.dark{color:#16121f}
+.vnav{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;margin-bottom:28px}
+.back{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border-radius:99px;border:2px solid currentColor;background:transparent;font-weight:600}
+.back:hover{background:#ffffff22}
+.lchip{display:inline-flex;align-items:center;gap:8px;font-weight:600;font-size:15px}
+.lchip i{width:16px;height:16px;border-radius:50%;background:#fff;border:4px solid currentColor}
+.vhead h2{font-size:clamp(36px,5.4vw,64px);font-weight:900;max-width:16ch;text-wrap:balance}
+.vhead p{font-size:18px;max-width:58ch;margin:14px 0 0}
+.strip{display:flex;gap:0;overflow-x:auto;margin-top:28px;padding-bottom:6px}
+.strip button{flex:none;position:relative;background:transparent;border:0;padding:26px 18px 4px 0;font-weight:600;font-size:14px;text-align:left;min-height:44px;color:inherit}
+.strip button::before{content:"";position:absolute;left:0;right:0;top:8px;height:6px;background:currentColor;opacity:.55}
+.strip button::after{content:"";position:absolute;left:0;top:2px;width:18px;height:18px;border-radius:50%;background:var(--bg);border:4px solid currentColor}
+.strip button:last-child::before{right:auto;width:18px}
+.stops{position:relative;list-style:none;margin:0;padding:8px 0 8px 46px}
+.stops::before{content:"";position:absolute;left:13px;top:0;bottom:0;width:8px;border-radius:4px;background:var(--lc)}
+.stop{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 15rem;gap:10px 32px;padding:26px 0;border-bottom:1px solid var(--rule);scroll-margin-top:80px}
+.stop::before{content:"";position:absolute;left:-41px;top:32px;width:24px;height:24px;border-radius:50%;background:var(--bg);border:5px solid var(--lc)}
+.stop.hl{background:linear-gradient(90deg,color-mix(in srgb,var(--lc) 16%,transparent),transparent 75%)}
+.stop.hl::before{background:var(--gold)}
+.stop h3{font-size:30px;font-weight:900;margin-bottom:8px}
+.stop p{margin:0;max-width:66ch}
+.meta{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding-top:6px}
+.where{font-size:13px;color:var(--mute)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-size:13px;font-weight:500;border:1px solid var(--rule);border-radius:99px;padding:2px 10px;white-space:nowrap}
+.pill{display:inline-block;font-size:13px;font-weight:600;border-radius:99px;padding:2px 10px;background:var(--lc);color:#fff;white-space:nowrap}
+.pill.o{background:transparent;color:var(--ink);border:1.5px solid var(--mute)}
+.meta a{font-weight:600}
+.change{padding-block:30px 44px;border-top:2px solid var(--ink);margin-top:20px}
+.change h3{font-size:24px;font-weight:800;margin-bottom:14px}
+.xfer{display:flex;flex-wrap:wrap;gap:10px}
+.xfer button{display:inline-flex;align-items:center;gap:10px;min-height:48px;padding:0 18px;border-radius:12px;border:1.5px solid var(--rule);background:var(--card);font-weight:600}
+.xfer button:hover{border-color:var(--ink)}
+.xfer i{width:14px;height:14px;border-radius:50%;border:3.5px solid}
+.vbody{padding-block:28px 0}
+/* lab */
+.lab{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:24px;align-items:start}
+#labfig{min-height:460px;border-radius:18px;background:var(--card);overflow:hidden;touch-action:none}
+.lside{display:flex;flex-direction:column;gap:14px}
+.algos{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.algos button{min-height:48px;border-radius:12px;border:0;font-weight:600;background:var(--card);border:1.5px solid var(--rule)}
+.algos button.pri{background:var(--gold);border-color:var(--gold);color:#16121f}
+.algos button:disabled{opacity:.5;cursor:default}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{padding:9px 6px;border-bottom:1px solid var(--rule);text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+th{font-size:13px;font-weight:600;color:var(--mute)}
+th:first-child,td:first-child{text-align:left;white-space:normal}
+td i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;vertical-align:1px}
+tr.best td{font-weight:600}
+.cap{font-size:14px;color:var(--mute);margin:0}
+.how{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;padding-block:36px 8px}
+.how h3{font-size:22px;font-weight:800;margin-bottom:6px}
+.how p{margin:0;font-size:15px;color:var(--mute)}
+/* about, contact */
+.two{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:28px 56px}
+.two p{margin:0 0 14px;font-size:17px;max-width:62ch}
+.plan{margin:0;border-top:2px solid var(--ink)}
+.plan div{display:grid;grid-template-columns:8.5rem minmax(0,1fr);gap:4px 16px;padding:12px 0;border-bottom:1px solid var(--rule)}
+.plan dt{font-weight:600;color:var(--mute);font-size:15px}
+.plan dd{margin:0}
+.big{display:flex;flex-wrap:wrap;gap:12px;margin-top:26px}
+.big a{display:inline-flex;align-items:center;min-height:52px;padding:0 22px;border-radius:14px;font-weight:600;text-decoration:none;background:#fff;color:#16121f}
+.big a.alt{background:transparent;color:#fff;border:1.5px solid #ffffffaa}
+footer{padding-block:18px;font-size:13px;color:var(--mute);border-top:1px solid var(--rule)}
+footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px}
+@media(max-width:980px){.home{grid-template-columns:minmax(0,1fr);min-height:0}.side{display:contents}.logo{order:0}.home h1{order:1}.lede{order:2}.mapwrap{order:3}.dboard{order:4}#mapfig{min-height:440px}.lab{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:720px){.two,.how{grid-template-columns:minmax(0,1fr)}.stop{grid-template-columns:minmax(0,1fr)}.meta{flex-direction:row;flex-wrap:wrap;align-items:center}}
+@media(max-width:600px){#mapfig{min-height:380px}#labfig{min-height:340px}.stop h3{font-size:25px}.plan div{grid-template-columns:minmax(0,1fr)}table{font-size:13px}th,td{padding:7px 4px}}
+@media(prefers-reduced-motion:reduce){.pulse{animation:none}}
+</style>
+</head>
+<body>
+
+<section class="view" id="v-home">
+ <div class="home band">
+  <div class="side">
+   <div class="logo"><i></i>Moses</div>
+   <h1>Where do you want to go?</h1>
+   <p class="lede"><b>I'm Moses.</b> Final-year Computer Science at UWE Bristol, and I build software for home care from inside the shift. Pick a destination and this page routes you there with Dijkstra's algorithm, live.</p>
+   <div class="dboard" role="list" aria-label="Departures">
+    <div class="hd"><span>Departures from <b id="from">Bristol</b></span><span>Journey</span></div>
+    <div id="deps"></div>
+   </div>
+  </div>
+  <div class="mapwrap">
+   <div class="fig" id="mapfig"><svg id="map" role="img" aria-label="Network map of Moses's work: five lines, each leading to a section"></svg></div>
+   <div class="ticker" id="ticker"><span class="live">Click any station or terminus</span><span>20 stations, 5 lines</span></div>
+  </div>
+ </div>
+</section>
+
+<section class="view" id="v-care" hidden></section>
+<section class="view" id="v-uni" hidden></section>
+
+<section class="view" id="v-lab" hidden>
+ <header class="vhead dark band" style="background:var(--gold)"><div class="wrap">
+  <div class="vnav"><button class="back" data-nav="home" type="button">← Network map</button><span class="lchip">Gold line · The lab</span></div>
+  <h2>Three ways to plan a care run</h2>
+  <p>Ten stops, one carer. Scramble the run, then race a greedy guess, a local fix and an exact solver, and see how close the fast ones get to perfect. Drag any stop to change the problem.</p>
+ </div></header>
+ <div class="band vbody" style="--lc:var(--gold)"><div class="wrap">
+  <div class="lab">
+   <div><div class="fig" id="labfig"><svg id="lab" role="img" aria-label="Route board with ten stops and the current care run"></svg></div><p class="cap" id="labcap" style="margin-top:10px">Drag a stop to move it. The dashed gold line is the proven optimum once Held-Karp has run.</p></div>
+   <div class="lside">
+    <div class="algos"><button type="button" id="b-mix">Scramble</button><button type="button" id="b-nn">Nearest neighbour</button><button type="button" id="b-two">2-opt</button><button type="button" class="pri" id="b-hk">Held-Karp (exact)</button></div>
+    <table><thead><tr><th>Method</th><th>Length</th><th>Over best</th><th>Work</th></tr></thead><tbody id="tbl"></tbody></table>
+    <p class="cap">Length in board km (the board is 24 km wide). Work counts the distance comparisons each method made.</p>
+   </div>
+  </div>
+  <div class="how">
+   <div><h3>Nearest neighbour</h3><p>Always drive to the closest stop you haven't visited. Instant, but it can come out 20% or more too long, because the last legs are whatever's left.</p></div>
+   <div><h3>2-opt</h3><p>Find two legs that cross, reverse the stretch between them, repeat until nothing improves. Close to optimal for the price, which is why real rota tools lean on moves like it.</p></div>
+   <div><h3>Held-Karp</h3><p>Dynamic programming over every subset of stops: n² · 2ⁿ work, so ten stops is easy and fifty would outlive us. It gives the true optimum to measure the others against.</p></div>
+  </div>
+  <div class="change" id="x-lab"></div>
+ </div></div>
+</section>
+
+<section class="view" id="v-about" hidden>
+ <header class="vhead dark band" style="background:var(--orange)"><div class="wrap">
+  <div class="vnav"><button class="back" data-nav="home" type="button">← Network map</button><span class="lchip">Orange line · About me</span></div>
+  <h2>Care taught me the requirements</h2>
+  <p>Computer science gave me the tools. Most of what I build starts as a problem I've watched happen on a real shift.</p>
+ </div></header>
+ <div class="band vbody"><div class="wrap">
+  <div class="two">
+   <div>
+    <p>I work in the care sector, for a domiciliary and supported living provider. I've coordinated rotas, run medication management and prepared for CQC audits. That's where I learned what software in care has to do: be right at 7am, work on a carer's phone, and stand up in an inspection.</p>
+    <p>So I start from the problem I've seen. A count that doesn't reconcile. A run that crosses itself. A procedure that lives in one person's head. Then I take it apart properly: data protection first, then the algorithm, then the interface.</p>
+    <p>Outside care I'm into fintech (I've spent a lot of time on how M-Pesa is built), AI products, learning Zig from scratch, and Manchester United.</p>
+   </div>
+   <dl class="plan">
+    <div><dt>Studying</dt><dd>BSc Computer Science, UWE Bristol, final year</dd></div>
+    <div><dt>Standing</dt><dd>Level 2 average 73.7%; Distinction in the International Year One in Computing</dd></div>
+    <div><dt>This year</dt><dd>Digital Systems Project, Advanced Systems Programming, Mobile Applications, Advanced Databases, DESD</dd></div>
+    <div><dt>Day job</dt><dd>Rota, scheduling, care quality and compliance in domiciliary care</dd></div>
+    <div><dt>Builds with</dt><dd>React, Supabase, Python, Kotlin, Zig, C++, SQL, and Excel at industrial scale</dd></div>
+    <div><dt>Based</dt><dd>Bristol</dd></div>
+    <div><dt>Available</dt><dd>Full-time from mid-2027</dd></div>
+   </dl>
+  </div>
+  <div class="change" id="x-about"></div>
+ </div></div>
+</section>
+
+<section class="view" id="v-contact" hidden>
+ <header class="vhead band" style="background:#16121f;padding-bottom:56px"><div class="wrap">
+  <div class="vnav"><button class="back" data-nav="home" type="button">← Network map</button><span class="lchip">Black line · Contact</span></div>
+  <h2>End of the line. Let's talk.</h2>
+  <p>If you're building for care, health or money and want someone who has worked the floor as well as written the code, I'd like to hear from you.</p>
+  <div class="big"><a href="mailto:bororiomoses@gmail.com">bororiomoses@gmail.com</a><a class="alt" href="https://github.com/Bororio-prog">GitHub: Bororio-prog</a></div>
+ </div></header>
+ <div class="band"><div class="wrap"><div class="change" id="x-contact" style="border-top:0"></div></div></div>
+</section>
+
+<footer class="band"><div class="wrap"><span>Moses · Bristol · <a href="mailto:bororiomoses@gmail.com">bororiomoses@gmail.com</a></span><span>Routed by Dijkstra, raced by 2-opt and Held-Karp, in plain JavaScript.</span></div></footer>
+
+<script>
+{
+const $=q=>document.querySelector(q);
+const esc=v=>String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+
+const PR={
+ medsys:{n:'Medication safety system',st:'Live',w:'Care sector',d:'Medication safety management for a home-care provider. React front end on Supabase, in live use. Before it went near real data I wrote the DPIA and an IT System Administrator Agreement, and worked through DSPT, UK GDPR and where the MHRA medical-device line sits.',k:['React','Supabase','Netlify','UK GDPR']},
+ counts:{n:'Weekly medication counts',st:'Built',w:'Care sector',d:'Multi-tab workbooks that reconcile carer-entered counts against master medication lists for about 95 clients, parsing free-text entries and flagging clinical discrepancies for follow-up.',k:['Excel','Data cleaning','Reconciliation']},
+ cycle:{n:'28-day ordering cycle',st:'Live',w:'Care sector',d:'A synchronised 28-day medication ordering cycle, built from NHS Coventry & Warwickshire guidance, with GP synchronisation letters to bring every client onto one rhythm.',k:['Process design','NHS guidance']},
+ rota:{n:'Rota master workbook',st:'Built',w:'Care sector',d:'A 61-sheet Excel master that runs scheduling across three regions: allocation reports by region, availability dashboards and CQC audit preparation, from one source of truth.',k:['Excel','Data modelling','CQC']},
+ deploy:{n:'Carer Deployability Index',st:'Built',w:'Care sector',d:'A weighted score of ability and reliability across 100 field staff, so the rota puts the right carer on the right call, not just the free one.',k:['Scoring model','Excel']},
+ procs:{n:'Procedures hub',st:'In design',o:1,w:'Care sector',d:'One dashboard for a care provider’s procedures and manuals, split by department, pulling reports from Nourish through its API so the system writes them, not a person. Microsoft and Google sign-in, one per branch.',k:['Nourish API','SSO','Dashboards']},
+ routeopt:{n:'Care-run route optimiser',st:'Concept',o:1,w:'Care sector',d:'Care runs as a vehicle routing problem with time windows: Google OR-Tools over CarePlanner CSV exports, each client’s call time a window. The lab is the toy version.',k:['Python','OR-Tools','VRPTW']},
+ algo:{n:'Advanced Algorithms',st:'Coursework',o:1,w:'UWE Bristol',d:'Backtracking, Dijkstra and Held-Karp routing, and parallel face recognition. It’s the reason this site can route you and race its own solvers.',k:['Graphs','Dynamic programming','Parallelism']},
+ zig:{n:'Zig fiber scheduler',st:'Coursework',o:1,w:'Advanced Systems Programming, UWE',d:'Cooperative tasks on a single thread, written in Zig and learned from first principles: what a context switch really costs and who decides when to yield.',k:['Zig','Concurrency','Systems']},
+ bins:{n:'Bristol bins app',st:'In progress',w:'Mobile Applications, UWE',d:'An Android pilot app for Bristol City Council, built in a team of three. I own the bin collection service, learning Jetpack Compose as I build it.',k:['Kotlin','Jetpack Compose','Android']},
+ pams:{n:'PAMS',st:'Coursework',o:1,w:'Group project, UWE',d:'An apartment management system in PyQt6 and SQLite. I worked across the UML, reports, presentations and test plans.',k:['Python','PyQt6','SQLite']},
+ ebike:{n:'eBike telemetry',st:'Coursework',o:1,w:'IoT module, UWE',d:'IoT monitoring for an eBike, written in C++ and run on UWE’s CSCTCloud.',k:['C++','IoT']}
+};
+const SEC={
+ care:{line:'red',name:'Care tech',lname:'Red line',title:'Built on shift, for the shift',intro:'Systems I’ve built working in home care. Each one started as a problem I watched happen on a real call.',items:['medsys','counts','cycle','rota','deploy','routeopt','procs']},
+ lab:{line:'gold',name:'The lab',lname:'Gold line'},
+ uni:{line:'blue',name:'Uni',lname:'Blue line',title:'The engineering underneath',intro:'Final year of Computer Science at UWE Bristol: algorithms, systems programming in Zig, Android, and the group projects in between.',items:['algo','zig','bins','pams','ebike']},
+ about:{line:'orange',name:'About me',lname:'Orange line'},
+ contact:{line:'ink',name:'Contact',lname:'Black line'}
+};
+const COL={red:'var(--red)',blue:'var(--blue)',gold:'var(--gold)',orange:'var(--orange)',ink:'var(--iline)'};
+const N={
+ hub:{n:'Bristol',x:.40,y:.50,s:'se'},
+ medsys:{n:'Med safety',x:.49,y:.50,s:'n',go:'care'},
+ counts:{n:'Med counts',x:.57,y:.50,s:'s',go:'care'},
+ cycle:{n:'28-day cycle',x:.65,y:.50,s:'n',go:'care'},
+ rota:{n:'Rota master',x:.73,y:.50,s:'s',go:'care'},
+ deploy:{n:'Deployability',x:.81,y:.50,s:'n',go:'care'},
+ T_care:{n:'Care tech',x:.93,y:.50,t:'care'},
+ hk:{n:'Held-Karp',x:.40,y:.70,s:'w',go:'lab'},
+ twoopt:{n:'2-opt',x:.50,y:.84,s:'s',go:'lab'},
+ T_lab:{n:'The lab',x:.65,y:.84,t:'lab'},
+ routeopt:{n:'Route optimiser',x:.81,y:.84,s:'s',go:'care'},
+ algo:{n:'Algorithms',x:.32,y:.36,s:'e',go:'uni'},
+ zig:{n:'Zig scheduler',x:.26,y:.24,s:'e',go:'uni'},
+ bins:{n:'Bins app',x:.20,y:.12,s:'e',go:'uni'},
+ T_uni:{n:'Uni',x:.07,y:.12,t:'uni'},
+ fintech:{n:'Fintech',x:.28,y:.50,s:'n',go:'about'},
+ utd:{n:'Man Utd',x:.18,y:.64,s:'e',go:'about'},
+ T_about:{n:'About me',x:.08,y:.80,t:'about'},
+ github:{n:'GitHub',x:.48,y:.30,s:'e',go:'contact'},
+ T_contact:{n:'Contact',x:.48,y:.09,t:'contact'}
+};
+const LINES={red:['hub','medsys','counts','cycle','rota','deploy','T_care'],gold:['hub','hk','twoopt','T_lab','routeopt','deploy'],blue:['hub','algo','zig','bins','T_uni'],orange:['hub','fintech','utd','T_about'],ink:['hub','github','T_contact']};
+const ADJ={},ELINE={};
+for(const k in N)ADJ[k]=[];
+for(const [ln,seq] of Object.entries(LINES))for(let i=1;i<seq.length;i++){const a=seq[i-1],b=seq[i],w=Math.hypot((N[a].x-N[b].x)*1.4,N[a].y-N[b].y)*30;ADJ[a].push([b,w]);ADJ[b].push([a,w]);ELINE[a+'|'+b]=ELINE[b+'|'+a]=ln}
+const lineOf=id=>Object.keys(LINES).find(l=>LINES[l].includes(id));
+
+const dijkstra=src=>{const dist={},prev={},done=new Set(),order=[];for(const k in N)dist[k]=Infinity;dist[src]=0;
+ while(done.size<Object.keys(N).length){let u=null;for(const k in N)if(!done.has(k)&&(u===null||dist[k]<dist[u]))u=k;if(dist[u]===Infinity)break;done.add(u);order.push(u);for(const [v,w] of ADJ[u])if(dist[u]+w<dist[v]){dist[v]=dist[u]+w;prev[v]=u}}
+ return{dist,prev,order}};
+const pathTo=(prev,src,t)=>{const p=[t];while(p[0]!==src)p.unshift(prev[p[0]]);return p};
+
+let at='hub',busy=false,view='home';
+
+/* sections */
+const proj=(id,i)=>{const p=PR[id];return `<li class="stop" id="p-${id}"><div><h3>${esc(p.n)}</h3><p>${esc(p.d)}</p></div><div class="meta"><span class="pill${p.o?' o':''}">${esc(p.st)}</span><span class="where">${esc(p.w)}</span><div class="chips">${p.k.map(k=>`<span class="chip">${esc(k)}</span>`).join('')}</div>${p.u?`<a href="${p.u}">Visit ${esc(p.u.replace('https://',''))}</a>`:''}</div></li>`};
+const xfer=from=>`<h3>Change here for</h3><div class="xfer">${Object.keys(SEC).filter(k=>k!==from).map(k=>`<button type="button" data-go="${k}"><i style="border-color:${COL[SEC[k].line]}"></i>${esc(SEC[k].name)}</button>`).join('')}<button type="button" data-nav="home"><i style="border-color:var(--ink)"></i>Network map</button></div>`;
+for(const key of ['care','uni']){const s=SEC[key],c=COL[s.line];
+ $('#v-'+key).innerHTML=`<header class="vhead band" style="background:${c}"><div class="wrap"><div class="vnav"><button class="back" data-nav="home" type="button">← Network map</button><span class="lchip">${esc(s.lname)} · ${esc(s.name)}</span></div><h2>${esc(s.title)}</h2><p>${esc(s.intro)}</p><div class="strip">${s.items.map(i=>`<button type="button" data-jump="${i}">${esc(PR[i].n)}</button>`).join('')}</div></div></header><div class="band vbody" style="--lc:${c}"><div class="wrap"><ol class="stops">${s.items.map(proj).join('')}</ol><div class="change">${xfer(key)}</div></div></div>`}
+for(const k of ['lab','about','contact'])$('#x-'+k).innerHTML=xfer(k);
+
+const show=(name,focus)=>{if(!SEC[name]&&name!=='home')name='home';view=name;
+ for(const v of document.querySelectorAll('.view'))v.hidden=v.id!=='v-'+name;
+ if(location.hash.slice(1)!==name)history.replaceState(null,'','#'+name);
+ for(const e of document.querySelectorAll('.stop.hl'))e.classList.remove('hl');
+ window.scrollTo(0,0);
+ if(focus){const el=$('#p-'+focus);if(el){el.classList.add('hl');setTimeout(()=>el.scrollIntoView({block:'center',behavior:reduce?'auto':'smooth'}),60)}}
+ if(name==='home'){drawMap();board()}if(name==='lab')labDraw()};
+addEventListener('hashchange',()=>{const h=location.hash.slice(1)||'home';if(h!==view&&!busy)show(h)});
+
+/* map */
+const svg=$('#map'),mf=$('#mapfig'),tick=$('#ticker');
+let MW=0,MH=0;
+const SX={twoopt:.45,T_lab:.58,medsys:.47,counts:.53,cycle:.59,rota:.65,deploy:.71,routeopt:.71,T_care:.88};
+const P=id=>{const sm=MW<560,m=sm?30:56,x=sm&&SX[id]!=null?SX[id]:N[id].x;return[m+x*(MW-2*m),m*.7+N[id].y*(MH-1.4*m)]};
+const drawMap=()=>{MW=mf.clientWidth;MH=mf.clientHeight;if(!MW||!MH)return;const small=MW<560,sw=small?6:8;
+ let g='';for(let x=20;x<MW;x+=28)g+=`M${x} 0V${MH}`;for(let y=20;y<MH;y+=28)g+=`M0 ${y}H${MW}`;
+ const lines=Object.entries(LINES).map(([l,seq])=>`<polyline class="ln" points="${seq.map(id=>P(id).join(',')).join(' ')}" fill="none" stroke="${COL[l]}" stroke-width="${sw}" stroke-linejoin="round" stroke-linecap="round"/>`).join('');
+ const sts=Object.entries(N).map(([id,s])=>{const[x,y]=P(id);
+  if(s.t){const sec=SEC[s.t],tw=s.n.length*(small?7.4:8.6)+(small?18:26),dk=sec.line==='gold'||sec.line==='orange';return `<g class="st term" id="st-${id}" data-go="${s.t}" tabindex="0" role="button" aria-label="Go to ${esc(s.n)}"><rect class="dot" x="${x-tw/2}" y="${y-16}" width="${tw}" height="32" rx="16" fill="${COL[sec.line]}" stroke="var(--card)" stroke-width="3"/><text x="${x}" y="${y+5}" text-anchor="middle" style="${dk?'fill:#16121f;':''}${small?'font-size:12px':''}">${esc(s.n)}</text></g>`}
+  const inter=ADJ[id].length>2||id==='hub',r=inter?(small?8:10):(small?5:6.5),ln=lineOf(id);
+  const o={n:[0,-16,'middle'],s:[0,26,'middle'],e:[14,5,'start'],w:[-14,5,'end'],se:[14,26,'start']}[s.s];
+  const lab=(small&&id!=='hub')?'':`<text class="lbl" x="${x+o[0]}" y="${y+o[1]}" text-anchor="${o[2]}">${esc(s.n)}</text>`;
+  return `<g class="st" id="st-${id}" data-go="${s.go||''}" data-focus="${PR[id]?id:''}" tabindex="${s.go?0:-1}" role="button" aria-label="${esc(s.n)}"><circle cx="${x}" cy="${y}" r="20" fill="transparent"/><circle class="dot" cx="${x}" cy="${y}" r="${r}" fill="var(--card)" stroke="${inter?'var(--ink)':COL[ln]}" stroke-width="${inter?3.5:3}"/>${lab}</g>`}).join('');
+ const[hx,hy]=P(at);
+ svg.innerHTML=`<path d="${g}" stroke="var(--rule)" stroke-width="1" opacity=".7"/>${lines}<g id="pathlayer"></g><circle class="pulse" cx="${hx}" cy="${hy}" r="14" fill="none" stroke="var(--red)" stroke-width="3"/>${sts}<g id="train" style="display:none"><rect x="-17" y="-9" width="34" height="18" rx="9" fill="var(--ink)" stroke="var(--card)" stroke-width="2.5"/><rect x="-9" y="-4" width="6" height="8" rx="1.5" fill="var(--gold)"/><rect x="2" y="-4" width="6" height="8" rx="1.5" fill="var(--gold)"/></g>`};
+new ResizeObserver(()=>{if(view==='home'&&!busy)drawMap()}).observe(mf);
+
+const board=()=>{const{dist,prev}=dijkstra(at);$('#from').textContent=N[at].n;
+ $('#deps').innerHTML=Object.keys(SEC).map(k=>{const t='T_'+k,s=SEC[k];if(t===at)return `<button class="dep" data-go="${k}" type="button" role="listitem"><i style="background:${COL[s.line]};border-color:${COL[s.line]}"></i><span class="dest">${esc(s.name)}<small>You're here</small></span><b>0 <small>min</small></b></button>`;
+  const p=pathTo(prev,at,t),via=p[1],ln=ELINE[p[0]+'|'+p[1]];
+  return `<button class="dep" data-go="${k}" type="button" role="listitem"><i style="border-color:${s.line==='ink'?'#fff':COL[s.line]}"></i><span class="dest">${esc(s.name)}<small>${esc(SEC[Object.keys(SEC).find(x=>SEC[x].line===ln)]?.lname||'')} via ${esc(N[via].n)} · ${p.length-1} stops</small></span><b>${Math.max(1,Math.round(dist[t]))} <small>min</small></b></button>`}).join('')};
+
+const travel=path=>new Promise(res=>{const tr=$('#train');if(!tr)return res();tr.style.display='';const pts=path.map(P),seg=[];let tot=0;for(let i=1;i<pts.length;i++){const l=Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]);seg.push(l);tot+=l}
+ const sp=Math.max(380,tot/1.4);let t0=0;
+ const step=ts=>{if(!t0)t0=ts;let d=(ts-t0)/1000*sp;if(d>=tot){const e=pts[pts.length-1];tr.setAttribute('transform',`translate(${e[0]} ${e[1]})`);return res()}
+  let i=0;while(d>seg[i]){d-=seg[i];i++}const a=pts[i],b=pts[i+1],f=d/seg[i],ang=Math.atan2(b[1]-a[1],b[0]-a[0])*180/Math.PI;
+  tr.setAttribute('transform',`translate(${a[0]+(b[0]-a[0])*f} ${a[1]+(b[1]-a[1])*f}) rotate(${(ang+360)%180>90?ang+180:ang})`);requestAnimationFrame(step)};
+ requestAnimationFrame(step)});
+
+const go=async(sec,focus)=>{if(busy)return;const t='T_'+sec;
+ if(view!=='home'){show('home');await sleep(30)}
+ if(at===t||reduce){at=t;show(sec,focus);return}
+ busy=true;drawMap();{const r=mf.getBoundingClientRect();if(r.top<0||r.bottom>innerHeight){mf.scrollIntoView({block:'center',behavior:'smooth'});await sleep(450)}}const{dist,prev,order}=dijkstra(at);const total=order.length;let k=0;
+ for(const id of order){k++;$('#st-'+id)?.classList.add('lit');tick.innerHTML=`<span class="live">Dijkstra running</span><span>Settled <b>${k}</b> of ${total} stations</span><span>Nearest open: <b>${esc(N[id].n)}</b>, ${Math.round(dist[id])} min</span>`;await sleep(70);if(id===t)break}
+ const p=pathTo(prev,at,t);
+ svg.classList.add('dim');for(const id of p)$('#st-'+id)?.classList.add('on');
+ let segs='';for(let i=1;i<p.length;i++){const a=P(p[i-1]),b=P(p[i]),c=COL[ELINE[p[i-1]+'|'+p[i]]];segs+=`<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${c}" stroke-width="${MW<560?10:13}" stroke-linecap="round"/><line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="#fff" stroke-width="2.5" stroke-dasharray="2 9" stroke-linecap="round"/>`}
+ $('#pathlayer').innerHTML=segs;
+ tick.innerHTML=`<span class="live">Shortest path found</span><span><b>${p.length-1}</b> stops, <b>${Math.round(dist[t])}</b> min, checked <b>${k}</b> of ${total} stations</span><span>${p.map(id=>esc(N[id].n)).join(' → ')}</span>`;
+ await sleep(350);await travel(p);await sleep(250);
+ at=t;busy=false;show(sec,focus);
+ tick.innerHTML=`<span class="live">You're at ${esc(N[at].n)}</span><span>Pick another stop and I'll route you from here</span>`};
+
+document.addEventListener('click',e=>{const g=e.target.closest('[data-go],[data-nav],[data-jump]');if(!g)return;
+ if(g.dataset.nav){if(!busy)show(g.dataset.nav);return}
+ if(g.dataset.jump){const el=$('#p-'+g.dataset.jump);if(el){for(const x of document.querySelectorAll('.stop.hl'))x.classList.remove('hl');el.classList.add('hl');el.scrollIntoView({block:'center',behavior:reduce?'auto':'smooth'})}return}
+ if(g.dataset.go)go(g.dataset.go,g.dataset.focus||'')});
+svg.addEventListener('keydown',e=>{const g=e.target.closest('.st');if(g&&g.dataset.go&&(e.key==='Enter'||e.key===' ')){e.preventDefault();go(g.dataset.go,g.dataset.focus||'')}});
+
+/* lab */
+const B=[{n:'Med safety',x:.10,y:.22},{n:'Med counts',x:.30,y:.72},{n:'28-day cycle',x:.48,y:.18},{n:'Rota master',x:.66,y:.60},{n:'Deployability',x:.86,y:.24},{n:'Route optimiser',x:.92,y:.80},{n:'Procedures hub',x:.12,y:.86},{n:'Zig scheduler',x:.54,y:.92},{n:'Algorithms',x:.74,y:.06},{n:'Bins app',x:.34,y:.44}];
+const n=B.length,ls=$('#lab'),lf=$('#labfig');
+let LW=0,LH=0,tour=[0,5,1,8,7,2,6,4,9,3],R={start:[...tour],nn:null,two:null,hk:null},WK={start:0,nn:0,two:0,hk:0},opt=null,showOpt=false,lbusy=false,drag=-1,si=0,f=0,last=0,ltok=null,lpath=null,gpath=null;
+const LP=i=>{const m=LW<520?28:44;return[m+B[i].x*(LW-2*m),m+B[i].y*(LH-2*m)]};
+const D=(a,b)=>{const A=LP(a),C=LP(b);return Math.hypot(A[0]-C[0],A[1]-C[1])};
+const tlen=t=>t.reduce((s,v,i)=>s+D(v,t[(i+1)%n]),0);
+const km=px=>(px/(LW||1)*24).toFixed(1);
+const heldKarp=()=>{const F=1<<n,dp=new Float64Array(F*n).fill(Infinity),par=new Int8Array(F*n).fill(-1);dp[n]=0;let ops=0;
+ for(let m=1;m<F;m+=2)for(let j=0;j<n;j++){const v=dp[m*n+j];if(v===Infinity)continue;for(let k=1;k<n;k++){if(m&(1<<k))continue;const nm=m|(1<<k),c=v+D(j,k);ops++;if(c<dp[nm*n+k]){dp[nm*n+k]=c;par[nm*n+k]=j}}}
+ let best=Infinity,lastj=-1;for(let j=1;j<n;j++){const c=dp[(F-1)*n+j]+D(j,0);ops++;if(c<best){best=c;lastj=j}}
+ const t=[];let m=F-1,j=lastj;while(j!==-1){t.push(j);const pj=par[m*n+j];m&=~(1<<j);j=pj}return{t:t.reverse(),ops}};
+const nearest=()=>{const t=[0],used=new Set([0]);let ops=0;while(t.length<n){let b=-1;for(let k=0;k<n;k++){if(used.has(k))continue;ops++;if(b<0||D(t[t.length-1],k)<D(t[t.length-1],b))b=k}t.push(b);used.add(b)}return{t,ops}};
+const twoStep=cnt=>{for(let i=0;i<n-1;i++)for(let k=i+1;k<n;k++){if(i===0&&k===n-1)continue;cnt.v++;const a=tour[(i-1+n)%n],b=tour[i],c=tour[k],d=tour[(k+1)%n];if(D(a,c)+D(b,d)-D(a,b)-D(c,d)<-.01){const here=tour[si];tour=[...tour.slice(0,i),...tour.slice(i,k+1).reverse(),...tour.slice(k+1)];si=tour.indexOf(here);f=0;return true}}return false};
+const ROWS=[['start','Scrambled start','var(--mute)'],['nn','Nearest neighbour','var(--blue)'],['two','2-opt','var(--red)'],['hk','Held-Karp','var(--gold)']];
+const table=()=>{const o=opt?tlen(opt.t):0;$('#tbl').innerHTML=ROWS.map(([k,nm,c])=>{const t=R[k];if(!t)return `<tr><td><i style="background:${c}"></i>${nm}</td><td>–</td><td>–</td><td>–</td></tr>`;const L=tlen(t),gap=o?(L-o)/o*100:0;return `<tr class="${gap<.05?'best':''}"><td><i style="background:${c}"></i>${nm}</td><td>${km(L)} km</td><td>${gap<.05?'optimal':'+'+gap.toFixed(1)+'%'}</td><td>${k==='start'?'–':WK[k].toLocaleString('en-GB')}</td></tr>`}).join('')};
+const lroute=()=>{if(lpath)lpath.setAttribute('d',tour.map((v,i)=>{const[x,y]=LP(v);return(i?'L':'M')+x.toFixed(1)+' '+y.toFixed(1)}).join('')+'Z');if(gpath)gpath.setAttribute('d',showOpt&&opt?opt.t.map((v,i)=>{const[x,y]=LP(v);return(i?'L':'M')+x.toFixed(1)+' '+y.toFixed(1)}).join('')+'Z':'')};
+const labDraw=()=>{LW=lf.clientWidth;LH=lf.clientHeight;if(!LW||!LH)return;const small=LW<520;
+ let dots='';for(let x=22;x<LW;x+=30)for(let y=22;y<LH;y+=30)dots+=`M${x} ${y}h.01`;
+ const st=B.map((p,i)=>{const[x,y]=LP(i),r=p.x<.7;return `<g class="lst" data-i="${i}" style="cursor:grab"><circle cx="${x}" cy="${y}" r="22" fill="transparent"/><circle cx="${x}" cy="${y}" r="13" fill="var(--card)" stroke="var(--ink)" stroke-width="3"/><text x="${x}" y="${y+4.5}" text-anchor="middle" style="font:800 13px Overpass,sans-serif;fill:var(--ink)">${i+1}</text>${small?'':`<text class="lbl" x="${r?x+20:x-20}" y="${y+5}" text-anchor="${r?'start':'end'}">${esc(p.n)}</text>`}</g>`}).join('');
+ ls.innerHTML=`<path d="${dots}" stroke="var(--rule)" stroke-width="3" stroke-linecap="round"/><path id="gp" fill="none" stroke="var(--gold)" stroke-width="10" stroke-opacity=".55" stroke-linejoin="round"/><path id="lp" fill="none" stroke="var(--red)" stroke-width="4" stroke-linejoin="round" stroke-dasharray="11 7"/>${st}<g id="ltok"><circle r="11" fill="var(--gold)" stroke="var(--ink)" stroke-width="2.5"/></g>`;
+ lpath=ls.querySelector('#lp');gpath=ls.querySelector('#gp');ltok=ls.querySelector('#ltok');opt=heldKarp();lroute();table();lplace()};
+const lplace=()=>{if(!ltok)return;const a=LP(tour[si]),b=LP(tour[(si+1)%n]);ltok.setAttribute('transform',`translate(${a[0]+(b[0]-a[0])*f} ${a[1]+(b[1]-a[1])*f})`)};
+new ResizeObserver(()=>{if(view==='lab')labDraw()}).observe(lf);
+const lock=v=>{lbusy=v;for(const b of document.querySelectorAll('.algos button'))b.disabled=v};
+$('#b-mix').onclick=()=>{if(lbusy)return;const t=[...Array(n).keys()];let s=(Date.now()%2147483646)+1;for(let i=n-1;i>0;i--){s=s*16807%2147483647;const j=s%(i+1);[t[i],t[j]]=[t[j],t[i]]}tour=t;si=0;f=0;R={start:[...t],nn:null,two:null,hk:null};showOpt=false;lroute();table();$('#labcap').textContent='Fresh scramble. Try nearest neighbour first, then 2-opt from there.'};
+$('#b-nn').onclick=()=>{if(lbusy)return;const r=nearest();tour=r.t;si=0;f=0;R.nn=[...tour];WK.nn=r.ops;lroute();table();$('#labcap').textContent='Greedy route from the med safety stop. Look for legs that cross: 2-opt will untangle them.'};
+$('#b-two').onclick=async()=>{if(lbusy)return;lock(true);const cnt={v:0};let sw=0;while(twoStep(cnt)){sw++;lroute();$('#labcap').textContent=`2-opt swap ${sw}: reversed a stretch to uncross two legs.`;if(!reduce)await sleep(320)}R.two=[...tour];WK.two=cnt.v;table();$('#labcap').textContent=`2-opt settled after ${sw} swap${sw===1?'':'s'}. No single reversal makes it shorter.`;lock(false)};
+$('#b-hk').onclick=()=>{if(lbusy)return;opt=heldKarp();tour=[...opt.t];si=0;f=0;R.hk=[...opt.t];WK.hk=opt.ops;showOpt=true;lroute();table();$('#labcap').textContent=`Held-Karp checked ${opt.ops.toLocaleString('en-GB')} subset extensions and proved this is the shortest possible run.`};
+ls.addEventListener('pointerdown',e=>{const g=e.target.closest('.lst');if(!g||lbusy)return;drag=+g.dataset.i;ls.setPointerCapture?.(e.pointerId);e.preventDefault()});
+ls.addEventListener('pointermove',e=>{if(drag<0)return;const r=ls.getBoundingClientRect(),m=LW<520?28:44;B[drag].x=Math.min(1,Math.max(0,(e.clientX-r.left-m)/(LW-2*m)));B[drag].y=Math.min(1,Math.max(0,(e.clientY-r.top-m)/(LH-2*m)));const d=drag;labDraw();drag=d});
+const ldrop=()=>{if(drag<0)return;drag=-1;R={start:[...tour],nn:null,two:null,hk:null};showOpt=false;opt=heldKarp();lroute();table();$('#labcap').textContent='Stop moved: new problem. The current route is your new start.'};
+ls.addEventListener('pointerup',ldrop);ls.addEventListener('pointercancel',ldrop);
+const ltick=ts=>{const dt=last?Math.min(.05,(ts-last)/1000):0;last=ts;if(view==='lab'&&LW&&drag<0){const L=D(tour[si],tour[(si+1)%n])||1;f+=120*dt/L;if(f>=1){f=0;si=(si+1)%n}lplace()}requestAnimationFrame(ltick)};
+if(!reduce)requestAnimationFrame(ltick);
+
+show(location.hash.slice(1)||'home');
+}
+</script>
+</body>
+</html>
